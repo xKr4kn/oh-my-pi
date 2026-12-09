@@ -4893,4 +4893,23 @@ mod tests {
 			);
 		}
 	}
+
+	#[test]
+	fn index_write_waits_for_a_held_lock() {
+		let (temp, repo) = fixture();
+		let index = temp.path().join(".git/locked.index");
+		let lock = temp.path().join(".git/locked.index.lock");
+		fs::write(&lock, b"").unwrap();
+		let holder = lock.clone();
+		let releaser = std::thread::spawn(move || {
+			std::thread::sleep(std::time::Duration::from_millis(400));
+			fs::remove_file(&holder).unwrap();
+		});
+		repo
+			.read_tree_keeping_sparse("HEAD", &index)
+			.expect("the write waits for the holder instead of failing immediately");
+		releaser.join().unwrap();
+		assert!(index.exists());
+		assert!(!lock.exists());
+	}
 }
