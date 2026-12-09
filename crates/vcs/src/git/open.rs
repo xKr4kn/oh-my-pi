@@ -304,3 +304,27 @@ pub(crate) fn write_index_to_lock(
 	out.into_inner()
 		.map_err(|err| Error::backend(op, err.into_error()))
 }
+
+/// Writes `index` to its own path, waiting up to [`INDEX_LOCK_WAIT`] for
+/// another process to release the index lock, as `git` does for its writes.
+///
+/// [`gix::index::File::write`] acquires that lock with `Fail::Immediately`,
+/// so a concurrent `git status` or a lock left behind by a killed process
+/// fails the write outright with "Could not acquire lock for index file".
+pub(crate) fn write_index(
+	index: &gix::index::File,
+	options: gix::index::write::Options,
+	op: &'static str,
+) -> Result<()> {
+	let lock = gix::lock::File::acquire_to_update_resource(
+		index.path().to_owned(),
+		gix::lock::acquire::Fail::AfterDurationWithBackoff(INDEX_LOCK_WAIT),
+		None,
+		0,
+	)
+	.map_err(|err| Error::backend(op, err))?;
+	write_index_to_lock(index, lock, options, op)?
+		.commit()
+		.map_err(|err| Error::backend(op, err.error))?;
+	Ok(())
+}
