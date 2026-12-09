@@ -19,7 +19,7 @@ use super::{
 	normalize_path,
 	open::{
 		load_index_at, load_index_or_empty, load_index_or_head, lock_index, status_with_fresh_index,
-		status_with_index, write_index_to_lock,
+		status_with_index, write_index, write_index_to_lock,
 	},
 	read::literal_pathspec,
 };
@@ -227,9 +227,7 @@ impl GitRepo {
 		let head_index = index_for_tree(&repo, head.as_ref())?;
 		let mut current = load_index_or_head(&repo, "git reset")?;
 		copy_index_paths(&mut current, &head_index, files);
-		current
-			.write(INDEX_WRITE)
-			.map_err(|err| Error::backend("git reset", err))
+		write_index(&mut current, INDEX_WRITE, "git reset")
 	}
 
 	/// Create a commit and return its object id. With `commit.gpgSign` enabled
@@ -707,9 +705,7 @@ impl GitRepo {
 			let source = resolve_tree(&repo, options.source.as_deref().unwrap_or("HEAD"))?;
 			let source_index = index_for_tree(&repo, Some(&source))?;
 			copy_index_paths(&mut index, &source_index, &options.files);
-			index
-				.write(INDEX_WRITE)
-				.map_err(|e| Error::backend("git restore", e))?;
+			write_index(&mut index, INDEX_WRITE, "git restore")?;
 		}
 		if restore_worktree {
 			let source_index = if let Some(source) = options.source.as_deref() {
@@ -849,9 +845,7 @@ impl GitRepo {
 		if let Some(path) = index_path {
 			index.set_path(path);
 		}
-		index
-			.write(INDEX_WRITE)
-			.map_err(|e| Error::backend("git read-tree", e))
+		write_index(&mut index, INDEX_WRITE, "git read-tree")
 	}
 
 	/// Write bytes as a blob and return its full object id.
@@ -877,9 +871,7 @@ impl GitRepo {
 		let shared = load_index_or_head(&repo, "git read-tree")?;
 		mark_skipped_like(&mut index, &shared);
 		index.set_path(index_path);
-		index
-			.write(INDEX_WRITE)
-			.map_err(|e| Error::backend("git read-tree", e))
+		write_index(&mut index, INDEX_WRITE, "git read-tree")
 	}
 
 	/// Write an index as a tree object and return its object id.
@@ -1081,9 +1073,7 @@ impl GitRepo {
 		// git reports a size mismatch as modified without hashing the content.
 		refresh_clean_index_stats(&mut index, path, &dirty_tracked)?;
 		index.set_path(admin.join("index"));
-		index
-			.write(INDEX_WRITE)
-			.map_err(|err| Error::backend("git worktree add", err))
+		write_index(&mut index, INDEX_WRITE, "git worktree add")
 	}
 
 	fn worktree_add_cloned(
@@ -1144,9 +1134,7 @@ impl GitRepo {
 			// (new inodes); refresh it for entries the source reports clean so
 			// dirty files still hash on the next status.
 			refresh_clean_index_stats(&mut current, path, &dirty_tracked)?;
-			return current
-				.write(INDEX_WRITE)
-				.map_err(|err| Error::backend("git worktree add", err));
+			return write_index(&mut current, INDEX_WRITE, "git worktree add");
 		}
 		let tree = commit_tree(&linked_repo, &id)?;
 		let mut target = linked_repo
@@ -1268,9 +1256,7 @@ impl GitRepo {
 					.map_err(|err| Error::backend("git worktree add", err))?;
 			}
 		}
-		target
-			.write(INDEX_WRITE)
-			.map_err(|err| Error::backend("git worktree add", err))?;
+		write_index(&mut target, INDEX_WRITE, "git worktree add")?;
 		// The source can ignore paths that the target does not, and vice
 		// versa. Only now are the target's ignore files and index in place.
 		// Clean this fresh clone through the existing repository-safe walk;
@@ -2244,9 +2230,7 @@ fn checkout_tree(
 		opts,
 	)
 	.map_err(|e| Error::backend("git checkout", with_causes(&e)))?;
-	target
-		.write(INDEX_WRITE)
-		.map_err(|e| Error::backend("git checkout", e))
+	write_index(&mut target, INDEX_WRITE, "git checkout")
 }
 
 fn checkout_conflicts(
